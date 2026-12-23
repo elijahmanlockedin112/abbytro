@@ -23,6 +23,8 @@ export interface FlowOptions {
   maxFps: number;
   /** Apply the soft CSS edge mask to the canvas. */
   mask: boolean;
+  /** Draw across the whole screen: no edge mask and no clear centre. */
+  fullBleed: boolean;
 }
 
 export const DEFAULT_FLOW_OPTIONS: FlowOptions = {
@@ -35,6 +37,7 @@ export const DEFAULT_FLOW_OPTIONS: FlowOptions = {
   maxDpr: 1,
   maxFps: 60,
   mask: true,
+  fullBleed: false,
 };
 
 /**
@@ -137,7 +140,7 @@ export class FlowEngine {
     }
     if (next.density !== undefined && next.density !== prev.density) this.theme.setDensity(clamp(o.density, 0, 1));
     if (next.speed !== undefined && next.speed !== prev.speed) this.speed.setTarget(this.throttle * o.speed, 0.8);
-    if ((next.edge !== undefined && next.edge !== prev.edge) || (next.maxDpr !== undefined && next.maxDpr !== prev.maxDpr) || next.mask !== undefined) {
+    if ((next.edge !== undefined && next.edge !== prev.edge) || (next.maxDpr !== undefined && next.maxDpr !== prev.maxDpr) || next.mask !== undefined || (next.fullBleed !== undefined && next.fullBleed !== prev.fullBleed)) {
       this.measure();
     }
     this.applyStyle();
@@ -185,7 +188,7 @@ export class FlowEngine {
     frame.rect(inner.x, inner.y, inner.w, inner.h);
     this.frame = frame;
 
-    if (this.opts.mask) applyEdgeMask(this.canvas, bandX, bandY);
+    if (this.opts.mask && !this.opts.fullBleed) applyEdgeMask(this.canvas, bandX, bandY);
     else clearEdgeMask(this.canvas);
 
     this.theme.resize(this.view);
@@ -238,7 +241,7 @@ export class FlowEngine {
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     ctx.clearRect(0, 0, view.width, view.height);
     ctx.save();
-    if (this.frame) ctx.clip(this.frame, 'evenodd');
+    if (this.frame && !this.opts.fullBleed) ctx.clip(this.frame, 'evenodd');
     this.theme.draw(ctx, view);
     ctx.restore();
   }

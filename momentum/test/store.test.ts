@@ -10,4 +10,13 @@ describe('sanitizeSettings', () => {
     expect(s.volume).toBe(0);
     expect(s.rests.maxLegMin).toBe(50);
   });
+  it('lets Bestie look inside pages by default, unless turned off', () => {
+    expect(sanitizeSettings({}).peek).toBe(true);
+    expect(sanitizeSettings({ peek: false }).peek).toBe(false);
+  });
+  it('keeps Bestie on by default and respects an explicit off', () => {
+    expect(sanitizeSettings({}).bestie).toBe(true);
+    expect(sanitizeSettings({ bestie: false }).bestie).toBe(false);
+    expect(sanitizeSettings({ bestie: 'no' }).bestie).toBe(true);
+  });
 });

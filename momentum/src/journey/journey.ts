@@ -25,6 +25,8 @@ export interface JourneyPlan {
   /** Travel-time marks (ms) where a rest stop begins. */
   rests: number[];
   restMs: number;
+  /** What the trip is for. Anything unrelated to it is not work. Empty or missing: judged by type alone. */
+  goal?: string;
 }
 
 export interface Journey {
@@ -61,10 +63,13 @@ export function makePlan(
   route: { id: string; from: string; to: string; theme: ThemeId; via: string[] },
   minutes: number,
   policy: RestPolicy,
+  goal = '',
 ): JourneyPlan {
   const plannedMs = Math.max(1, Math.round(minutes * MIN));
   const n = route.via.length;
+  const g = goal.trim().slice(0, 120);
   return {
+    ...(g ? { goal: g } : {}),
     routeId: route.id,
     from: route.from,
     to: route.to,

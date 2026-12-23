@@ -17,6 +17,12 @@ export interface Settings {
   muted: boolean;
   /** strict: pull over on window blur or tab switch. lenient: tab switch only. */
   pullOver: 'strict' | 'lenient';
+  /** Ask Bestie what you are doing when you leave the page, so only real distractions pull you over. */
+  bestie: boolean;
+  /** Let Bestie look inside the page or window (its text, or a small screenshot), not just its name, to judge it against your goal. */
+  peek: boolean;
+  /** What the next trip is for (the last one you typed). */
+  goal: string;
   rests: RestPolicy;
   routeId: string;
   customMinutes: number;
@@ -52,6 +58,9 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.6,
   muted: false,
   pullOver: 'strict',
+  bestie: true,
+  peek: true,
+  goal: '',
   rests: { enabled: true, maxLegMin: 50, lengthMin: 5 },
   routeId: 'kyoto-osaka',
   customMinutes: 45,
@@ -63,7 +72,23 @@ const KEYS = {
   settings: 'momentum.settings.v1',
   history: 'momentum.history.v1',
   active: 'momentum.active.v1',
+  pulls: 'momentum.pulls.v1',
 } as const;
+
+/** Why a trip pulled over, kept so an unexpected pull-over can be traced. Newest first. */
+export interface PullEntry {
+  at: number;
+  /** left: moved to something that did not count. zoned: went quiet. manual: the button. closed: the page was closed or reloaded. */
+  via: 'left' | 'zoned' | 'manual' | 'closed';
+  why: string;
+}
+export const loadPulls = (): PullEntry[] => {
+  const p = read<PullEntry[]>(KEYS.pulls);
+  return Array.isArray(p) ? p : [];
+};
+export function logPull(e: PullEntry): void {
+  write(KEYS.pulls, [e, ...loadPulls()].slice(0, 60));
+}
 
 const HISTORY_CAP = 500;
 
@@ -106,6 +131,9 @@ export function sanitizeSettings(raw: unknown): Settings {
     volume: num(s.volume, 0, 1, d.volume),
     muted: typeof s.muted === 'boolean' ? s.muted : d.muted,
     pullOver: oneOf(s.pullOver, ['strict', 'lenient'] as const, d.pullOver),
+    bestie: typeof s.bestie === 'boolean' ? s.bestie : d.bestie,
+    peek: typeof s.peek === 'boolean' ? s.peek : d.peek,
+    goal: typeof s.goal === 'string' ? s.goal.slice(0, 120) : d.goal,
     rests: {
       enabled: typeof r.enabled === 'boolean' ? r.enabled : d.rests.enabled,
       maxLegMin: num(r.maxLegMin, 15, 180, d.rests.maxLegMin),

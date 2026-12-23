@@ -1,3 +1,6 @@
 node_modules/
 dist/
 *.log
+desktop/release/
+.claude/
+start-momentum.cmd

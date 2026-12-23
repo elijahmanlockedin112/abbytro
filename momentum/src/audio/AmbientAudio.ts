@@ -1,4 +1,5 @@
 import type { SpeedRamp } from '../engine';
+import { railClack, seamThump } from './events';
 import { brownNoise, whiteNoise } from './noise';
 import { VOICES, glide, type SoundProfile, type Voice } from './voices';
 
@@ -13,6 +14,11 @@ export interface SpeedSource {
 const LOOKAHEAD = 0.35;
 const TICK_MS = 120;
 const SLEEP_AFTER_MS = 20_000;
+/** Slider position to loudness. A gentler curve than squaring, so the middle of the slider is clearly audible. */
+export const loudness = (volume: number): number => Math.pow(Math.max(0, Math.min(1, volume)), 1.5);
+/** Seconds between tar seams at cruise (17 m of road at 16 m/s, as drawn), and between the two axles. */
+const SEAM_GAP = 1.06;
+const AXLE_GAP = 0.17;
 
 /**
  * Procedural ambience: a speed-following bed (road / rail / space) plus
@@ -33,12 +39,18 @@ export class AmbientAudio {
   private unsubscribe: (() => void) | null = null;
   private timer = 0;
   private nextClack = 0;
+  private nextSeam = 0;
   private nextWhoosh = 0;
   private stillSince = 0;
   private sleeping = false;
 
   get started(): boolean {
     return this.ctx !== null;
+  }
+
+  /** True when sound is actually playing. A page that reloaded on its own is silent until someone touches it. */
+  get running(): boolean {
+    return this.ctx?.state === 'running';
   }
 
   /** Create or resume the AudioContext. Call from a user gesture. */
@@ -49,9 +61,11 @@ export class AmbientAudio {
       this.brown = brownNoise(ctx);
       this.white = whiteNoise(ctx);
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -18;
-      comp.ratio.value = 3;
-      comp.knee.value = 12;
+      comp.threshold.value = -20;
+      comp.ratio.value = 4;
+      comp.knee.value = 10;
+      comp.attack.value = 0.008;
+      comp.release.value = 0.25;
       this.master = ctx.createGain();
       this.master.gain.value = 0;
       this.bus = ctx.createGain();
@@ -80,7 +94,7 @@ export class AmbientAudio {
       old.stop(now + 1.6);
       window.setTimeout(() => old.output.disconnect(), 1800);
     }
-    const voice = VOICES[profile](ctx, this.brown);
+    const voice = VOICES[profile](ctx, this.brown, this.white);
     voice.output.connect(this.bus);
     voice.apply(this.source?.velocity ?? 0, now, 0.05);
     glide(voice.output.gain, 1, now, 1.2);
@@ -130,7 +144,7 @@ export class AmbientAudio {
 
   private applyMaster(seconds: number): void {
     if (!this.ctx) return;
-    const target = this.muted || this.sleeping ? 0 : this.volume * this.volume;
+    const target = this.muted || this.sleeping ? 0 : loudness(this.volume);
     glide(this.master.gain, target, this.ctx.currentTime, seconds);
   }
 
@@ -178,6 +192,7 @@ export class AmbientAudio {
     }
 
     if (this.profile === 'rail') this.scheduleClacks(v, now);
+    else if (this.profile === 'road') this.scheduleSeams(v, now);
 
     if (!this.nextWhoosh) this.nextWhoosh = now + 12 + Math.random() * 20;
     if (now >= this.nextWhoosh) {
@@ -207,30 +222,24 @@ export class AmbientAudio {
   }
 
   private clack(t: number, amp: number): void {
-    const ctx = this.ctx!;
-    const n = ctx.createBufferSource();
-    n.buffer = this.white;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1500 + Math.random() * 500;
-    bp.Q.value = 1.2;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.13 * amp, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-    n.connect(bp).connect(g).connect(this.bus);
-    n.start(t, Math.random() * 1.5, 0.08);
+    railClack(this.ctx!, this.bus, this.white, t, amp);
+  }
 
-    const o = ctx.createOscillator();
-    o.frequency.setValueAtTime(85, t);
-    o.frequency.exponentialRampToValueAtTime(45, t + 0.1);
-    const og = ctx.createGain();
-    og.gain.setValueAtTime(0, t);
-    og.gain.linearRampToValueAtTime(0.22 * amp, t + 0.004);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    o.connect(og).connect(this.bus);
-    o.start(t);
-    o.stop(t + 0.13);
+  /** Tar seams in the road: tu-dum, about once a second at cruise, quicker when faster. */
+  private scheduleSeams(v: number, now: number): void {
+    if (v < 0.08) {
+      this.nextSeam = 0;
+      return;
+    }
+    if (!this.nextSeam || this.nextSeam < now) this.nextSeam = now + 0.05;
+    while (this.nextSeam < now + LOOKAHEAD) {
+      const t = this.nextSeam;
+      const k = 1 / Math.min(v, 2.5);
+      const amp = Math.min(1, v) * (0.9 + Math.random() * 0.2);
+      seamThump(this.ctx!, this.bus, this.white, t, amp);
+      seamThump(this.ctx!, this.bus, this.white, t + AXLE_GAP * k, amp * 0.75);
+      this.nextSeam = t + SEAM_GAP * k;
+    }
   }
 
   /** Something passing on one side: filtered noise sweeping up then away. */
